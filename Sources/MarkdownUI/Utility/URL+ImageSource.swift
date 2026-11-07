@@ -1,6 +1,12 @@
 import Foundation
 
 extension URL {
+  static func markdownDestination(_ source: String, relativeTo baseURL: URL? = nil) -> URL? {
+    let destination = source.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !destination.isEmpty else { return nil }
+    return URL(string: destination, relativeTo: baseURL)
+  }
+
   /// Markdown image/link 源串到 URL 的鲁棒解析。
   /// - 优先走标准 URL(string:) 解析（http/https/file:// 等带 scheme 的 URL）
   /// - 失败时若是绝对路径（以 "/" 开头），用 URL(fileURLWithPath:) 处理
@@ -8,6 +14,8 @@ extension URL {
   ///   /var/mobile/Library/Mobile Documents/.../generated-images/foo.png
   /// - 仍失败时尝试百分号编码后再解析
   static func markdownImageURL(source: String, relativeTo baseURL: URL?) -> URL? {
+    let source = source.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !source.isEmpty else { return nil }
     // 1. 含 scheme 的 URL：http/https/file:// 等，原样返回
     if let url = URL(string: source, relativeTo: baseURL), url.scheme != nil {
       return url

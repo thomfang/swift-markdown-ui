@@ -5,7 +5,7 @@ extension Sequence where Element == BlockNode {
     self.rewrite { inline in
       switch inline {
       case .image(let source, _):
-        guard let url = URL(string: source), url.matchesColorScheme(colorScheme) else {
+        guard let url = URL.markdownDestination(source), url.matchesColorScheme(colorScheme) else {
           return []
         }
         return [inline]
