@@ -3,8 +3,31 @@ import Foundation
 extension URL {
   static func markdownDestination(_ source: String, relativeTo baseURL: URL? = nil) -> URL? {
     let destination = source.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !destination.isEmpty else { return nil }
-    return URL(string: destination, relativeTo: baseURL)
+    guard !destination.isEmpty, let url = URL(string: destination, relativeTo: baseURL) else { return nil }
+    let serialized = url.relativeString
+    guard destination.utf8.contains(0x25), serialized != destination, serialized.contains("%25") else { return url }
+
+    // Foundation may encode existing escapes while repairing raw Unicode or spaces.
+    // Apply the fix to local paths, including local targets inside a sandbox wrapper.
+    let target: URL
+    if url.scheme?.lowercased() == "sandbox", (url.host ?? "").isEmpty {
+      guard let inner = URL(string: String(destination.dropFirst("sandbox:".count))) else { return url }
+      target = inner
+    } else {
+      target = url
+    }
+    let host = target.host?.lowercased() ?? ""
+    guard (target.scheme == nil && host.isEmpty) || (target.isFileURL && (host.isEmpty || host == "localhost")) else {
+      return url
+    }
+
+    let path = destination.prefix { $0 != "?" && $0 != "#" }
+    let suffix = serialized.drop(while: { $0 != "?" && $0 != "#" })
+    let allowed = CharacterSet.urlPathAllowed.union(CharacterSet(charactersIn: ":"))
+    guard let escaped = String(path).addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+    // Only restore complete escapes. A bare percent still represents a literal percent.
+    let encodedPath = escaped.replacingOccurrences(of: "%25(?=[0-9a-fA-F]{2})", with: "%", options: .regularExpression)
+    return URL(string: encodedPath + suffix, relativeTo: baseURL)
   }
 
   /// Markdown image/link 源串到 URL 的鲁棒解析。
