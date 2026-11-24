@@ -3,7 +3,6 @@ import SwiftUI
 @available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *)
 struct TableView: View {
   @Environment(\.theme.table) private var table
-  @Environment(\.tableBorderStyle.strokeStyle.lineWidth) private var borderWidth
   // 多块窗口里表格可能不在窗口起点:叠加 BlockListView 传下的块起始偏移,cell 偏移才落在整段坐标。
   @Environment(\.markdownTypewriterLeafOffset) private var baseLeafOffset
 
@@ -33,27 +32,51 @@ struct TableView: View {
   }
 
   private var label: some View {
-    // 打字机:每个 cell 用其文本在「整表 plaintext」里的真实起始字符索引作 leaf offset,
-    // 与 app 侧 revealed(= tail.renderPlainText().count 同源)同坐标系,避免逐 cell 累积漂移。
-    let offsets = self.resolvedOffsets()
-    return Grid(horizontalSpacing: self.borderWidth, verticalSpacing: self.borderWidth) {
-      ForEach(0..<self.rowCount, id: \.self) { row in
-        GridRow {
-          ForEach(0..<self.columnCount, id: \.self) { column in
-            TableCell(row: row, column: column, cell: self.rows[row].cells[column])
-              .gridColumnAlignment(.init(self.columnAlignments[column]))
-              .markdownTypewriterLeafOffset(self.baseLeafOffset + Self.offsetValue(offsets, row: row, column: column))
+    Cells(columnAlignments: columnAlignments, rows: rows, offsets: resolvedOffsets(), baseLeafOffset: baseLeafOffset)
+  }
+
+  /// Resolve layout inputs below the theme's table container, including frozen Markdown labels.
+  private struct Cells: View {
+    @Environment(\.tableBorderStyle.strokeStyle.lineWidth) private var borderWidth
+    @Environment(\.tableLayoutSizing) private var sizing
+    let columnAlignments: [RawTableColumnAlignment]
+    let rows: [RawTableRow]
+    let offsets: [[Int]]
+    let baseLeafOffset: Int
+
+    var body: some View {
+      Group {
+        if let sizing {
+          FittedTableLayout(columns: columnAlignments.count, spacing: borderWidth, sizing: sizing) {
+            ForEach(rows.indices, id: \.self) { row in
+              ForEach(columnAlignments.indices, id: \.self) { column in
+                cell(row: row, column: column)
+              }
+            }
+          }
+        } else {
+          Grid(horizontalSpacing: borderWidth, verticalSpacing: borderWidth) {
+            ForEach(rows.indices, id: \.self) { row in
+              GridRow {
+                ForEach(columnAlignments.indices, id: \.self) { column in
+                  cell(row: row, column: column)
+                    .gridColumnAlignment(.init(columnAlignments[column]))
+                }
+              }
+            }
           }
         }
       }
+      .padding(borderWidth)
+      .tableDecoration(rowCount: rows.count, columnCount: columnAlignments.count,
+                       background: TableBackgroundView.init, overlay: TableBorderView.init)
     }
-    .padding(self.borderWidth)
-    .tableDecoration(
-      rowCount: self.rowCount,
-      columnCount: self.columnCount,
-      background: TableBackgroundView.init,
-      overlay: TableBorderView.init
-    )
+
+    private func cell(row: Int, column: Int) -> some View {
+      TableCell(row: row, column: column, cell: rows[row].cells[column],
+                alignment: .init(columnAlignments[column]))
+        .markdownTypewriterLeafOffset(baseLeafOffset + TableView.offsetValue(offsets, row: row, column: column))
+    }
   }
 
   /// 同步返回当前 rows 对应的 cell 偏移;仅在 rows 变化时重算(记忆化)。
@@ -117,6 +140,85 @@ struct TableView: View {
   private static func offsetValue(_ offsets: [[Int]], row: Int, column: Int) -> Int {
     guard row < offsets.count, column < offsets[row].count else { return fullyRevealedOffset }
     return offsets[row][column]
+  }
+}
+
+/// One measurement plan per layout invalidation; placement reuses widths and heights.
+@available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *)
+private struct FittedTableLayout: Layout {
+  var columns: Int
+  var spacing: CGFloat
+  var sizing: TableLayoutSizing
+
+  struct Plan {
+    var widths: [CGFloat]
+    var heights: [CGFloat]
+    var rows: [CGFloat]
+    var size: CGSize
+  }
+  struct Cache { var plan: Plan? }
+
+  func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+    measure(subviews, cache: &cache).size
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+    let plan = measure(subviews, cache: &cache)
+    var y = bounds.minY
+    for row in plan.rows.indices {
+      var x = bounds.minX
+      for column in 0..<columns {
+        let index = row * columns + column
+        subviews[index].place(at: CGPoint(x: x, y: y + (plan.rows[row] - plan.heights[index]) / 2),
+                              anchor: .topLeading,
+                              proposal: ProposedViewSize(width: plan.widths[column], height: nil))
+        x += plan.widths[column] + spacing
+      }
+      y += plan.rows[row] + spacing
+    }
+  }
+
+  private func measure(_ subviews: Subviews, cache: inout Cache) -> Plan {
+    if let plan = cache.plan { return plan }
+    // Empty layouts can occur while SwiftUI inserts/removes the table's cells.
+    if subviews.isEmpty { return Plan(widths: [], heights: [], rows: [], size: .zero) }
+    var ideal = Array(repeating: CGFloat.zero, count: columns)
+    for index in subviews.indices {
+      ideal[index % columns] = max(ideal[index % columns], subviews[index].sizeThatFits(.unspecified).width)
+    }
+    let available = max(0, sizing.width - CGFloat(columns + 1) * spacing)
+    let minimum = ideal.map { min($0, sizing.minimum) }
+    let preferred = ideal.map { min($0, sizing.preferred) }
+    var widths = preferred
+    if minimum.reduce(0, +) <= available {
+      let extra = available - minimum.reduce(0, +)
+      let demand = zip(preferred, minimum).map { $0 - $1 }
+      let totalDemand = demand.reduce(0, +)
+      if extra < totalDemand {
+        widths = zip(minimum, demand).map { $0 + extra * $1 / totalDemand }
+      } else {
+        let growing = ideal.indices.filter { ideal[$0] > minimum[$0] }
+        let recipients = growing.isEmpty ? Array(ideal.indices) : growing
+        for column in recipients {
+          widths[column] += (extra - totalDemand) / CGFloat(recipients.count)
+        }
+      }
+    }
+    var rows = Array(repeating: CGFloat.zero, count: subviews.count / columns)
+    var heights: [CGFloat] = []
+    heights.reserveCapacity(subviews.count)
+    for index in subviews.indices {
+      let height = subviews[index].sizeThatFits(ProposedViewSize(width: widths[index % columns], height: nil)).height
+      heights.append(height)
+      rows[index / columns] = max(rows[index / columns], height)
+    }
+    let plan = Plan(widths: widths, heights: heights, rows: rows,
+                    size: CGSize(width: widths.reduce(0, +) + CGFloat(columns - 1) * spacing,
+                                 height: rows.reduce(0, +) + CGFloat(rows.count - 1) * spacing))
+    cache.plan = plan
+    return plan
   }
 }
 

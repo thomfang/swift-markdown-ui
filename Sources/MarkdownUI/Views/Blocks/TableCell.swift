@@ -4,14 +4,17 @@ import SwiftUI
 struct TableCell: View {
     @Environment(\.theme.tableCell) private var tableCell
     @Environment(\.textStyle) private var textStyle
+    @Environment(\.tableLayoutSizing) private var sizing
     private let row: Int
     private let column: Int
     private let cell: RawTableCell
+    private let alignment: HorizontalAlignment
     
-    init(row: Int, column: Int, cell: RawTableCell) {
+    init(row: Int, column: Int, cell: RawTableCell, alignment: HorizontalAlignment) {
         self.row = row
         self.column = column
         self.cell = cell
+        self.alignment = alignment
     }
     
     private var attributes: AttributeContainer {
@@ -25,11 +28,19 @@ struct TableCell: View {
             configuration: .init(
                 row: self.row,
                 column: self.column,
-                label: .init(self.label),
+                label: .init(self.fittedLabel),
                 content: .init(block: .paragraph(content: cell.content))
             )
         )
         .tableCellBounds(forRow: self.row, column: self.column)
+    }
+
+    @ViewBuilder private var fittedLabel: some View {
+        if sizing != nil {
+            self.label.frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
+        } else {
+            self.label
+        }
     }
     
     @ViewBuilder private var label: some View {
