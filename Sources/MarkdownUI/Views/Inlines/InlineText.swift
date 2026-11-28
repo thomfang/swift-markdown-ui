@@ -84,7 +84,7 @@ struct InlineText: View {
     /// 用 `revealed - (baseOffset + extraOffset)` 让揭示跨叶子/跨片段连续推进。
     @ViewBuilder
     private func typewriterRendered(_ text: Text, extraOffset: Int) -> some View {
-        if #available(iOS 18.0, *), let revealed = self.typewriterRevealed {
+        if #available(iOS 18.0, macOS 15.0, tvOS 18.0, watchOS 11.0, *), let revealed = self.typewriterRevealed {
             let local = revealed - Double(self.typewriterLeafOffset + extraOffset)
             text.textRenderer(TypewriterTextRenderer(revealed: local))
         } else {
@@ -120,13 +120,13 @@ struct InlineText: View {
             if case .latexBlock(let content) = imageNodeType {
                 if latexImages[content] == nil && SVGCache.shared.canKey(key: content) {
                     if let image = SVGCache.shared.read(key: content, fontSize: fontSize) {
-                        latexImages[content] = (Image(uiImage: image), image.size)
+                        latexImages[content] = (Image(platformImage: image), image.size)
                     } else {
                         if loadInlineImageTasks[content] == nil {
                             let task = Task {
                                 do {
                                     let image = try await LatexRenderer.image(with: content, fontSize: fontSize)
-                                    latexImages[content] = (Image(uiImage: image), image.size)
+                                    latexImages[content] = (Image(platformImage: image), image.size)
                                 } catch let error {
                                     debugPrint(error)
                                 }
@@ -259,7 +259,7 @@ extension InlineText {
         loadImages(inlines: inlines).forEach { obj in
             if case .latexBlock(let content) = obj {
                 if let image = SVGCache.shared.read(key: content, fontSize: fontSize) {
-                    latexImages[content] = (Image(uiImage: image), image.size)
+                    latexImages[content] = (Image(platformImage: image), image.size)
                 }
             }
         }
@@ -269,7 +269,7 @@ extension InlineText {
 
 /// 打字机 TextRenderer:按 revealed(已揭示字数,连续 Double)顺序揭示每个 glyph(RunSlice),
 /// 跨越边界处 1 字宽软淡入;始终占满布局尺寸(只是后段不画),不改变文本高度。
-@available(iOS 18.0, *)
+@available(iOS 18.0, macOS 15.0, tvOS 18.0, watchOS 11.0, *)
 struct TypewriterTextRenderer: TextRenderer, Animatable {
     var revealed: Double
     var animatableData: Double {

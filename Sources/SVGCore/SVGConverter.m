@@ -7,7 +7,6 @@
 
 // SVGConverter.h
 #import <Foundation/Foundation.h>
-#import <UIKit/UIKit.h>
 
 // SVGConverter.m
 #import "SVGConverter.h"
@@ -16,6 +15,7 @@
 
 #define kSVGTagEnd @"</svg>"
 
+#if !TARGET_OS_OSX
 typedef struct CF_BRIDGED_TYPE(id) CGSVGDocument *CGSVGDocumentRef;
 
 // CoreSVG framework函数声明
@@ -30,6 +30,7 @@ static CGSize (*SDCGSVGDocumentGetCanvasSize)(CGSVGDocumentRef document);
 static SEL SDImageWithCGSVGDocumentSEL = NULL;
 static SEL SDCGSVGDocumentSEL = NULL;
 #endif
+#endif
 
 @implementation SVGConverter
 
@@ -42,6 +43,7 @@ static SEL SDCGSVGDocumentSEL = NULL;
     return converter;
 }
 
+#if !TARGET_OS_OSX
 + (void)initialize {
     // 初始化CoreSVG框架函数
     SDCGSVGDocumentRetain = (CGSVGDocumentRef (*)(CGSVGDocumentRef))dlsym(RTLD_DEFAULT, "CGSVGDocumentRetain");
@@ -56,6 +58,8 @@ static SEL SDCGSVGDocumentSEL = NULL;
 #endif
 }
 
+#endif
+
 + (BOOL)isSVGFormatForData:(NSData *)data {
     if (!data) {
         return NO;
@@ -66,6 +70,25 @@ static SEL SDCGSVGDocumentSEL = NULL;
     return [data rangeOfData:endTag options:NSDataSearchBackwards range:searchRange].location != NSNotFound;
 }
 
+#if TARGET_OS_OSX
+- (NSImage *)convertSVGToImage:(NSData *)svgData targetSize:(CGSize)targetSize preserveAspectRatio:(BOOL)preserveAspectRatio {
+    NSImage *image = [[NSImage alloc] initWithData:svgData];
+    CGSize size = image.size;
+    if (!image.isValid || size.width <= 0 || size.height <= 0) {
+        return nil;
+    }
+    image.size = [self calculateTargetSize:size targetSize:targetSize preserveAspectRatio:preserveAspectRatio];
+    return image;
+}
+
+- (NSImage *)convertSVGToVectorImage:(NSData *)svgData size:(CGSize)size {
+    return [self convertSVGToImage:svgData targetSize:size preserveAspectRatio:YES];
+}
+
++ (BOOL)supportsVectorSVG {
+    return YES;
+}
+#else
 - (UIImage *)convertSVGToImage:(NSData *)svgData targetSize:(CGSize)targetSize preserveAspectRatio:(BOOL)preserveAspectRatio {
     if (!svgData) {
         return nil;
@@ -166,6 +189,8 @@ static SEL SDCGSVGDocumentSEL = NULL;
     });
     return supports;
 }
+
+#endif
 
 #pragma mark - Helper Methods
 

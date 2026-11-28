@@ -6,11 +6,12 @@
 //
 
 import Foundation
-import UIKit
 
 #if canImport(UIKit)
+import UIKit
 typealias PlatformSvgImage = UIImage
 #elseif canImport(AppKit)
+import AppKit
 typealias PlatformSvgImage = NSImage
 #endif
 

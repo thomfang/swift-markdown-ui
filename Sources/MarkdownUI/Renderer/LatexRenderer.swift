@@ -7,7 +7,6 @@
 
 import Foundation
 import MathJaxSwift
-import UIKit
 import SVGCore
 
 extension LatexRenderer {
@@ -39,13 +38,13 @@ struct LatexRenderer {
     }()
     
     @ReadWriteLock
-    private static var rendererTask: [String: Task<UIImage, Error>] = [:]
+    private static var rendererTask: [String: Task<PlatformSvgImage, Error>] = [:]
 }
 
 extension LatexRenderer {
     
     @MainActor
-    static func image(with latex: String, fontSize: CGFloat) async throws -> UIImage {
+    static func image(with latex: String, fontSize: CGFloat) async throws -> PlatformSvgImage {
         let cacheKey = "\(latex)-\(fontSize)"
         if let image = SVGCache.shared.read(key: latex, fontSize: fontSize) {
             return image

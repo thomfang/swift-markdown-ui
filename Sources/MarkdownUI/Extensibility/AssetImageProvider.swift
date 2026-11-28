@@ -60,13 +60,13 @@ extension ImageProvider where Self == AssetImageProvider {
 }
 
 #if canImport(UIKit)
-  private typealias PlatformImage = UIImage
+  typealias PlatformImage = UIImage
 #elseif canImport(AppKit)
-  private typealias PlatformImage = NSImage
+  typealias PlatformImage = NSImage
 #endif
 
 extension Image {
-  fileprivate init(platformImage: PlatformImage) {
+  init(platformImage: PlatformImage) {
     #if canImport(UIKit)
       self.init(uiImage: platformImage)
     #elseif canImport(AppKit)
